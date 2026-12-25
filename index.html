@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123b2c"><meta name="description" content="طلبات - إدارة الطلبات والتوصيل">
+<link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css">
+<title>طلبات | إدارة الطلبات</title>
+</head>
+<body>
+<header class="top"><div class="brand"><div class="logo">ط</div><div><b>طلبات</b><small>إدارة الطلبات والتوصيل</small></div></div><div id="who" class="who">غير مسجل</div></header>
+<main id="app">
+<section id="login" class="panel">
+<h1>تسجيل الدخول</h1><p class="muted">ادخل بحسابك المعتمد من مدير النظام.</p>
+<label>البريد الإلكتروني<input id="email" type="email" autocomplete="username" placeholder="name@example.com"></label>
+<label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label>
+<button id="loginBtn" class="primary">دخول</button>
+<p class="muted small">الموظفون يحتاجون حسابًا ينشئه المدير أو يفعّله في Supabase Auth.</p>
+</section>
+<div id="mainUI" hidden>
+<nav class="tabs"><button data-tab="dashboard" class="active">الرئيسية</button><button data-tab="orders">الطلبات</button><button data-tab="new">إضافة طلب</button><button data-tab="balances">الأرصدة</button><button data-tab="staff">الموظفون</button><button data-tab="reports">التقارير</button><button data-tab="settings">الإعدادات</button></nav>
+<section id="dashboard" class="view">
+<h1>لوحة المتابعة</h1><div class="stats" id="stats"></div><div class="panel"><h2>آخر الطلبات</h2><div id="recent"></div></div>
+</section>
+<section id="orders" class="view" hidden><h1>الطلبات</h1><div class="filters"><input id="search" placeholder="بحث برقم الطلب أو العميل أو الجوال"><select id="statusFilter"><option value="">كل الحالات</option><option>جديد</option><option>قيد التجهيز</option><option>قيد التغليف</option><option>في الطريق</option><option>تم التسليم</option><option>مؤجل</option><option>ملغي</option></select><select id="employeeFilter"><option value="">كل الموظفين</option></select></div><div id="ordersList"></div></section>
+<section id="new" class="view" hidden><h1>إضافة طلب</h1><form id="orderForm" class="panel">
+<label>صورة الفاتورة<input id="invoiceImage" type="file" accept="image/*"></label><div id="imagePreview"></div>
+<label>اسم العميل<input id="customer" required></label><label>رقم الجوال<input id="phone" required type="tel"></label><label>العنوان<textarea id="address" required rows="2"></textarea></label>
+<label>مبلغ الطلب (ريال)<input id="amount" type="number" min="0" step=".01" required></label><label>حالة الدفع<select id="payStatus"><option>مدفوع</option><option>الدفع عند الاستلام</option><option>مدفوع جزئيًا</option></select></label><label>ملاحظات<textarea id="notes" rows="2"></textarea></label><button class="primary">نشر الطلب للموظفين</button></form></section>
+<section id="balances" class="view" hidden><h1>الأرصدة</h1><div id="balancesList"></div><div class="panel"><h2>تسوية رصيد موظف (للمدير)</h2><label>الموظف<select id="settleEmployee"></select></label><label>نوع الرصيد<select id="settleType"><option value="cash">نقد</option><option value="transfer">تحويل</option></select></label><label>المبلغ المستلم<input id="settleAmount" type="number" min=".01" step=".01"></label><label>ملاحظة / مرجع التسليم<input id="settleNote"></label><button id="settleBtn" class="primary">تأكيد التسوية وتسجيلها</button><div id="settlementHistory"></div></div></section>
+<section id="staff" class="view" hidden><h1>الموظفون</h1><p class="muted">إدارة الموظفين تتم من المدير. إضافة مستخدم جديد تتطلب إنشاء حساب Auth ثم ربطه بملف الموظف.</p><div id="staffList"></div><div class="panel"><h2>إضافة / تفعيل موظف</h2><label>معرّف حساب Auth (UUID)<input id="staffUid"></label><label>اسم الموظف<input id="staffName"></label><label>البريد<input id="staffEmail" type="email"></label><button id="addStaff" class="primary">إضافة الموظف</button></div></section>
+<section id="reports" class="view" hidden><h1>التقارير</h1><div class="panel"><label>من تاريخ<input id="fromDate" type="date"></label><label>إلى تاريخ<input id="toDate" type="date"></label><button id="reportBtn" class="primary">عرض التقرير</button><button id="csvBtn" class="secondary">تصدير CSV</button><div id="reportOutput"></div></div></section>
+<section id="settings" class="view" hidden><h1>الإعدادات</h1><div class="panel"><p>تطبيق طلبات يعمل على قاعدة بيانات سحابية مشتركة. لا تضع مفاتيح الخدمة السرية (service_role) في ملفات الموقع.</p><p id="connectionState"></p><button id="refreshBtn" class="secondary">تحديث البيانات</button><button id="logoutBtn" class="danger">تسجيل الخروج</button></div></section>
+</div>
+</main>
+<div id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
+</body></html>
