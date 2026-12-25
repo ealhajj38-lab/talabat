@@ -1,42 +1,1485 @@
-const $=id=>document.getElementById(id);let sb=null,user=null,profile=null,orders=[],staff=[],invoiceData=null;
-const statuses=["جديد","قيد التجهيز","قيد التغليف","في الطريق","تم التسليم","مؤجل","ملغي"];
-function toast(s){$("toast").textContent=s;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",3200)}
-function esc(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function money(n){return (Number(n)||0).toLocaleString("ar-SA",{minimumFractionDigits:2,maximumFractionDigits:2})+" ر.س"}
-function isAdmin(){return profile?.role==="admin"}
-function showLogin(){ $("login").hidden=false;$("mainUI").hidden=true}
-function showApp(){ $("login").hidden=true;$("mainUI").hidden=false;$("who").textContent=profile?.name||user.email;switchTab("dashboard");loadAll()}
-function switchTab(tab){document.querySelectorAll(".view").forEach(v=>v.hidden=v.id!==tab);document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));if(tab==="orders")renderOrders();if(tab==="balances")loadBalances();if(tab==="staff")renderStaff()}
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-async function init(){if(!window.supabase||!TALABAT_CONFIG.SUPABASE_URL.startsWith("https://")||TALABAT_CONFIG.SUPABASE_URL.includes("YOUR-PROJECT")){$("connectionState").textContent="لم يتم إعداد Supabase بعد. عدّل config.js ثم أعد تحميل الصفحة.";showLogin();return}
-sb=window.supabase.createClient(TALABAT_CONFIG.SUPABASE_URL,TALABAT_CONFIG.SUPABASE_ANON_KEY);const {data:{session}}=await sb.auth.getSession();if(session)await loadProfile();if(user&&profile)showApp();else showLogin();sb.auth.onAuthStateChange(async(_e,s)=>{if(s){user=s.user;await loadProfile();if(profile)showApp()}else{user=null;profile=null;showLogin()}});if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{})}
-async function loadProfile(){if(!user)return;const {data,error}=await sb.from("profiles").select("*").eq("id",user.id).maybeSingle();if(error){toast("تعذر تحميل ملف المستخدم: "+error.message);return}profile=data}
-$("loginBtn").onclick=async()=>{if(!sb){toast("أكمل إعداد config.js أولًا");return}const {error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)toast(error.message)};
-$("logoutBtn").onclick=async()=>sb.auth.signOut();
-$("refreshBtn").onclick=loadAll;
-$("invoiceImage").onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>5*1024*1024){toast("حجم الصورة يجب ألا يتجاوز 5 ميجابايت");e.target.value="";return}invoiceData=f;$("imagePreview").innerHTML=`<img src="${URL.createObjectURL(f)}">`};
-async function uploadInvoice(file,id){if(!file)return null;const path=`orders/${id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;const {error}=await sb.storage.from("invoice-images").upload(path,file,{upsert:false});if(error)throw error;return path}
-$("orderForm").onsubmit=async e=>{e.preventDefault();try{const row={customer_name:$("customer").value.trim(),phone:$("phone").value.trim(),address:$("address").value.trim(),amount:Number($("amount").value),payment_status:$("payStatus").value,notes:$("notes").value.trim(),status:"جديد",created_by:user.id};const {data,error}=await sb.from("orders").insert(row).select().single();if(error)throw error;if(invoiceData){const path=await uploadInvoice(invoiceData,data.id);const {error:ue}=await sb.from("orders").update({invoice_path:path}).eq("id",data.id);if(ue)throw ue}e.target.reset();invoiceData=null;$("imagePreview").innerHTML="";toast("تم نشر الطلب");await loadAll();switchTab("orders")}catch(err){toast("تعذر حفظ الطلب: "+err.message)}};
-async function loadAll(){if(!sb||!profile)return;let q=sb.from("orders").select("*").order("created_at",{ascending:false});if(!isAdmin())q=q.or(`assigned_to.eq.${user.id},assigned_to.is.null`);const {data,error}=await q;if(error){toast(error.message);return}orders=data||[];const {data:s,error:se}=await sb.from("profiles").select("id,name,email,role,active").order("name");if(!se)staff=s||[];renderStats();renderOrders();renderRecent();fillStaffSelects()}
-function renderStats(){const total=orders.length,open=orders.filter(o=>!["تم التسليم","ملغي"].includes(o.status)).length,done=orders.filter(o=>o.status==="تم التسليم").length,late=orders.filter(o=>o.status==="مؤجل").length;$("stats").innerHTML=[["كل الطلبات",total],["قيد العمل",open],["تم التسليم",done],["مؤجل",late]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join("")}
-function orderCard(o){let owner=staff.find(s=>s.id===o.assigned_to)?.name||"لم يستلمه موظف";let canClaim=!o.assigned_to&&o.status!=="تم التسليم"&&o.status!=="ملغي";let canEdit=isAdmin()||o.assigned_to===user.id;return `<article class="order"><h3>طلب #${esc(o.order_no||o.id.slice(0,8))} — ${esc(o.customer_name)}</h3><span class="pill ${o.status==="جديد"?"new":o.status==="تم التسليم"?"done":""}">${esc(o.status)}</span><div class="meta">📞 ${esc(o.phone)}<br>📍 ${esc(o.address)}<br>💵 ${money(o.amount)} — ${esc(o.payment_status)}<br>👤 ${esc(owner)}<br>🗓 ${new Date(o.created_at).toLocaleString("ar-SA")}<br>📝 ${esc(o.notes||"لا توجد ملاحظات")}</div>${o.invoice_path?`<button class="secondary" onclick="viewInvoice('${o.id}')">عرض صورة الفاتورة</button>`:""}<div class="actions">${canClaim?`<button onclick="claimOrder('${o.id}')">استلام الطلب</button>`:""}${canEdit&&o.status!=="تم التسليم"&&o.status!=="ملغي"?`<button onclick="nextStatus('${o.id}')">تغيير الحالة</button><button onclick="addNote('${o.id}')">إضافة ملاحظة</button>`:""}${canEdit&&o.status!=="تم التسليم"?`<button class="warn" onclick="deliver('${o.id}')">تأكيد التسليم والتحصيل</button>`:""}${isAdmin()?`<button onclick="reassign('${o.id}')">إعادة إسناد</button><button class="stop" onclick="cancelOrder('${o.id}')">إلغاء الطلب</button>`:""}</div></article>`}
-function renderOrders(){const term=($("search")?.value||"").toLowerCase(),status=$("statusFilter")?.value||"",emp=$("employeeFilter")?.value||"";let list=orders.filter(o=>(!status||o.status===status)&&(!emp||o.assigned_to===emp)&&[o.customer_name,o.phone,o.id,o.order_no].join(" ").toLowerCase().includes(term));$("ordersList").innerHTML=list.map(orderCard).join("")||"<div class=panel>لا توجد طلبات مطابقة.</div>"}
-$("search").oninput=renderOrders;$("statusFilter").onchange=renderOrders;$("employeeFilter").onchange=renderOrders;
-function renderRecent(){$("recent").innerHTML=orders.slice(0,5).map(orderCard).join("")||"لا توجد طلبات بعد"}
-async function claimOrder(id){const o=orders.find(x=>x.id===id);if(o.assigned_to){toast("تم استلام الطلب بالفعل");return}const {data,error}=await sb.from("orders").update({assigned_to:user.id,status:"قيد التجهيز"}).eq("id",id).is("assigned_to",null).select();if(error)toast(error.message);else if(!data?.length)toast("سبق لموظف آخر استلام الطلب");else{await audit(id,"استلام الطلب");toast("تم استلام الطلب");loadAll()}}
-async function nextStatus(id){const o=orders.find(x=>x.id===id),i=statuses.indexOf(o.status);let next=statuses[Math.min(i+1,3)];if(o.status==="جديد")next="قيد التجهيز";else if(o.status==="قيد التجهيز")next="قيد التغليف";else if(o.status==="قيد التغليف")next="في الطريق";else{toast("استخدم تأكيد التسليم لإكمال الطلب");return}const {error}=await sb.from("orders").update({status:next}).eq("id",id);if(error)toast(error.message);else{await audit(id,"تغيير الحالة إلى "+next);loadAll()}}
-async function addNote(id){const n=prompt("اكتب ملاحظة للطلب:");if(!n)return;const o=orders.find(x=>x.id===id),notes=(o.notes||"")+"\n"+new Date().toLocaleString("ar-SA")+" — "+profile.name+": "+n;const {error}=await sb.from("orders").update({notes}).eq("id",id);if(error)toast(error.message);else{await audit(id,"إضافة ملاحظة");loadAll()}}
-async function deliver(id){const o=orders.find(x=>x.id===id);let cash=Number(prompt("المبلغ النقدي المستلم",0));if(!Number.isFinite(cash)||cash<0)return;let transfer=Number(prompt("مبلغ التحويل المستلم",Math.max(0,o.amount-cash)));if(!Number.isFinite(transfer)||transfer<0)return;if(Math.round((cash+transfer)*100)!==Math.round(o.amount*100)){if(!confirm(`إجمالي التحصيل ${money(cash+transfer)} لا يساوي مبلغ الطلب ${money(o.amount)}. هل تريد المتابعة؟`))return}const receiver=prompt("اسم الشخص الذي استلم الطلب (اختياري)","");const {error}=await sb.from("deliveries").insert({order_id:id,employee_id:user.id,cash_amount:cash,transfer_amount:transfer,recipient_name:receiver||"",notes:""});if(error){toast(error.message);return}const {error:ue}=await sb.from("orders").update({status:"تم التسليم",delivered_at:new Date().toISOString()}).eq("id",id);if(ue){toast(ue.message);return}await audit(id,"تأكيد التسليم");toast("تم تسجيل التحصيل وإغلاق الطلب");loadAll()}
-async function cancelOrder(id){if(!confirm("تأكيد إلغاء الطلب؟"))return;const {error}=await sb.from("orders").update({status:"ملغي"}).eq("id",id);if(error)toast(error.message);else{await audit(id,"إلغاء الطلب");loadAll()}}
-async function reassign(id){const options=staff.filter(s=>s.active&&s.role==="employee");let choice=prompt("أدخل رقم الموظف من القائمة:\n"+options.map((s,i)=>`${i+1}. ${s.name}`).join("\n"));let n=Number(choice)-1;if(!options[n])return;const old=orders.find(o=>o.id===id).assigned_to;const {error}=await sb.from("orders").update({assigned_to:options[n].id}).eq("id",id);if(error)toast(error.message);else{await sb.from("assignment_history").insert({order_id:id,old_employee:old,new_employee:options[n].id,changed_by:user.id});await audit(id,"إعادة إسناد إلى "+options[n].name);loadAll()}}
-async function viewInvoice(id){const o=orders.find(x=>x.id===id);const {data,error}=await sb.storage.from("invoice-images").createSignedUrl(o.invoice_path,300);if(error){toast(error.message);return}window.open(data.signedUrl,"_blank")}
-async function audit(id,action){await sb.from("audit_logs").insert({order_id:id,actor_id:user.id,action})}
-function fillStaffSelects(){const opts=staff.filter(s=>s.role==="employee").map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");$("employeeFilter").innerHTML='<option value="">كل الموظفين</option>'+opts;$("settleEmployee").innerHTML=opts}
-async function loadBalances(){if(!isAdmin()&&profile.role!=="employee"){toast("ليس لديك صلاحية");return}let q=sb.from("employee_balances").select("*");if(!isAdmin())q=q.eq("employee_id",user.id);const {data,error}=await q;if(error){toast(error.message);return}const rows=data||[];$("balancesList").innerHTML=`<div class="panel"><table class="table"><tr><th>الموظف</th><th>نقد</th><th>تحويل</th></tr>${rows.map(b=>`<tr><td>${esc(staff.find(s=>s.id===b.employee_id)?.name||"موظف")}</td><td>${money(b.cash_balance)}</td><td>${money(b.transfer_balance)}</td></tr>`).join("")}</table></div>`;if(isAdmin()){const {data:h}=await sb.from("settlements").select("*").order("created_at",{ascending:false}).limit(50);$("settlementHistory").innerHTML="<h3>آخر التسويات</h3>"+(h||[]).map(x=>`<p>${money(x.amount)} — ${esc(x.type)} — ${new Date(x.created_at).toLocaleString("ar-SA")} — ${esc(x.note||"")}</p>`).join("")}}
-$("settleBtn").onclick=async()=>{if(!isAdmin()){toast("هذه العملية للمدير فقط");return}let employee=$("settleEmployee").value,type=$("settleType").value,amount=Number($("settleAmount").value),note=$("settleNote").value;if(!employee||amount<=0){toast("أدخل الموظف والمبلغ");return}const {error}=await sb.from("settlements").insert({employee_id:employee,type,amount,note,created_by:user.id});if(error)toast(error.message);else{toast("تم تسجيل التسوية");$("settleAmount").value="";loadBalances()}};
-function renderStaff(){$("staffList").innerHTML=staff.map(s=>`<div class="order"><b>${esc(s.name)}</b> — ${esc(s.email||"")}<br><span class="pill">${esc(s.role)}</span> <span class="pill">${s.active?"فعال":"معطل"}</span>${isAdmin()&&s.role==="employee"?`<button class="secondary" onclick="toggleStaff('${s.id}',${!s.active})">${s.active?"تعطيل":"تفعيل"}</button>`:""}</div>`).join("")}
-async function toggleStaff(id,active){const {error}=await sb.from("profiles").update({active}).eq("id",id);if(error)toast(error.message);else{await sb.from("audit_logs").insert({actor_id:user.id,action:(active?"تفعيل":"تعطيل")+" موظف "+id});loadAll()}}
-$("addStaff").onclick=async()=>{if(!isAdmin()){toast("للمدير فقط");return}const id=$("staffUid").value.trim(),name=$("staffName").value.trim(),email=$("staffEmail").value.trim();if(!id||!name){toast("أدخل UUID والاسم");return}const {error}=await sb.from("profiles").upsert({id,name,email,role:"employee",active:true});if(error)toast(error.message);else{toast("تم ربط الموظف");loadAll()}}
-$("reportBtn").onclick=()=>{let from=$("fromDate").value,to=$("toDate").value;let list=orders.filter(o=>(!from||o.created_at.slice(0,10)>=from)&&(!to||o.created_at.slice(0,10)<=to));let sum=list.reduce((a,o)=>a+Number(o.amount||0),0);$("reportOutput").innerHTML=`<p>عدد الطلبات: <b>${list.length}</b></p><p>إجمالي قيمة الطلبات: <b>${money(sum)}</b></p><p>تم التسليم: <b>${list.filter(o=>o.status==="تم التسليم").length}</b></p><p>قيد العمل: <b>${list.filter(o=>!["تم التسليم","ملغي"].includes(o.status)).length}</b></p>`;window.reportData=list}
-$("csvBtn").onclick=()=>{let list=window.reportData||orders;const csv=["رقم الطلب,العميل,الجوال,العنوان,المبلغ,الحالة,الموظف,تاريخ الإنشاء",...list.map(o=>[o.order_no||o.id,o.customer_name,o.phone,o.address,o.amount,o.status,staff.find(s=>s.id===o.assigned_to)?.name||"",o.created_at].map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(","))].join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="talabat-report.csv";a.click();URL.revokeObjectURL(a.href)}
-init();
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+let sb = null;
+let user = null;
+let profile = null;
+let orders = [];
+let staff = [];
+let invoiceData = null;
+
+const statuses = [
+  "جديد",
+  "قيد التجهيز",
+  "قيد التغليف",
+  "في الطريق",
+  "تم التسليم",
+  "مؤجل",
+  "ملغي"
+];
+
+function toast(message) {
+  const el = $("toast");
+  if (!el) return;
+
+  el.textContent = message;
+  el.style.display = "block";
+
+  setTimeout(() => {
+    el.style.display = "none";
+  }, 3200);
+}
+
+function esc(value = "") {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+function money(value) {
+  return (Number(value) || 0).toLocaleString("ar-SA", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }) + " ر.س";
+}
+
+function isAdmin() {
+  return profile?.role === "admin";
+}
+
+function showLogin() {
+  $("login").hidden = false;
+  $("mainUI").hidden = true;
+}
+
+function showApp() {
+  $("login").hidden = true;
+  $("mainUI").hidden = false;
+
+  $("who").textContent =
+    profile?.name || user?.email || "مستخدم";
+
+  switchTab("dashboard");
+  loadAll();
+}
+
+function switchTab(tab) {
+  document.querySelectorAll(".view").forEach(view => {
+    view.hidden = view.id !== tab;
+  });
+
+  document.querySelectorAll(".tabs button").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.tab === tab
+    );
+  });
+
+  if (tab === "orders") renderOrders();
+  if (tab === "balances") loadBalances();
+  if (tab === "staff") renderStaff();
+}
+
+document.querySelectorAll("[data-tab]").forEach(button => {
+  button.onclick = () => switchTab(button.dataset.tab);
+});
+
+
+/* =====================================
+   الاتصال بقاعدة بيانات Supabase
+===================================== */
+
+async function init() {
+  const config = window.TALABAT_CONFIG;
+  const library = window.supabase;
+
+  if (!config) {
+    showLogin();
+
+    $("connectionState").textContent =
+      "لم يتم تحميل config.js. تحقق من وجود الملف في جذر الموقع.";
+
+    toast("تعذر تحميل ملف config.js");
+    return;
+  }
+
+  if (
+    !config.SUPABASE_URL ||
+    !config.SUPABASE_ANON_KEY ||
+    !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(
+      config.SUPABASE_URL
+    )
+  ) {
+    showLogin();
+
+    $("connectionState").textContent =
+      "بيانات Supabase غير مكتملة أو رابط المشروع غير صحيح.";
+
+    toast("تحقق من بيانات config.js");
+    return;
+  }
+
+  if (
+    !library ||
+    typeof library.createClient !== "function"
+  ) {
+    showLogin();
+
+    $("connectionState").textContent =
+      "لم يتم تحميل مكتبة Supabase. تحقق من اتصال الإنترنت.";
+
+    toast("مكتبة Supabase لم يتم تحميلها");
+    return;
+  }
+
+  try {
+    sb = library.createClient(
+      config.SUPABASE_URL,
+      config.SUPABASE_ANON_KEY
+    );
+
+    const { data, error } = await sb.auth.getSession();
+
+    if (error) throw error;
+
+    if (data?.session?.user) {
+      user = data.session.user;
+      await loadProfile();
+    }
+
+    if (user && profile) {
+      showApp();
+    } else {
+      showLogin();
+
+      if (user && !profile) {
+        $("connectionState").textContent =
+          "تم الاتصال، لكن لا يوجد ملف مستخدم مرتبط بهذا الحساب في جدول profiles.";
+      }
+    }
+
+    sb.auth.onAuthStateChange((event, session) => {
+
+      setTimeout(async () => {
+        try {
+          if (session?.user) {
+            user = session.user;
+
+            await loadProfile();
+
+            if (profile) {
+              showApp();
+            } else {
+              showLogin();
+            }
+
+          } else {
+            user = null;
+            profile = null;
+            showLogin();
+          }
+
+        } catch (error) {
+          console.error("Auth state error:", error);
+          toast(
+            "تعذر تحديث حالة تسجيل الدخول: " +
+            error.message
+          );
+        }
+      }, 0);
+
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("./sw.js")
+        .catch(error => {
+          console.warn(
+            "Service worker registration failed:",
+            error
+          );
+        });
+    }
+
+    $("connectionState").textContent =
+      "تم تحميل إعدادات الاتصال. بانتظار تسجيل الدخول.";
+
+  } catch (error) {
+    console.error("Initialization error:", error);
+
+    sb = null;
+    showLogin();
+
+    $("connectionState").textContent =
+      "فشل الاتصال بـ Supabase: " + error.message;
+
+    toast("فشل الاتصال: " + error.message);
+  }
+}
+
+
+/* =====================================
+   ملف المستخدم
+===================================== */
+
+async function loadProfile() {
+  if (!sb || !user) return null;
+
+  const { data, error } = await sb
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error) {
+    profile = null;
+
+    toast(
+      "تعذر تحميل ملف المستخدم: " +
+      error.message
+    );
+
+    return null;
+  }
+
+  profile = data || null;
+
+  return profile;
+}
+
+
+/* =====================================
+   تسجيل الدخول والخروج
+===================================== */
+
+$("loginBtn").onclick = async () => {
+
+  if (!sb) {
+    toast(
+      "الاتصال غير جاهز. راجع حالة الاتصال في الإعدادات."
+    );
+    return;
+  }
+
+  const email = $("email").value.trim();
+  const password = $("password").value;
+
+  if (!email || !password) {
+    toast("أدخل البريد الإلكتروني وكلمة المرور");
+    return;
+  }
+
+  const { data, error } =
+    await sb.auth.signInWithPassword({
+      email,
+      password
+    });
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  user = data.user;
+
+  await loadProfile();
+
+  if (profile) {
+    showApp();
+  } else {
+    await sb.auth.signOut();
+
+    toast(
+      "الحساب موجود، لكن ملفه غير موجود في profiles. يجب ربط الحساب أولاً."
+    );
+  }
+};
+
+$("logoutBtn").onclick = async () => {
+  if (sb) {
+    await sb.auth.signOut();
+  }
+};
+
+$("refreshBtn").onclick = () => loadAll();
+
+
+/* =====================================
+   صور الفواتير
+===================================== */
+
+$("invoiceImage").onchange = event => {
+
+  const file = event.target.files?.[0];
+
+  if (!file) return;
+
+  if (file.size > 5 * 1024 * 1024) {
+    toast("حجم الصورة يجب ألا يتجاوز 5 ميجابايت");
+
+    event.target.value = "";
+    return;
+  }
+
+  invoiceData = file;
+
+  $("imagePreview").innerHTML =
+    `<img src="${URL.createObjectURL(file)}"
+      alt="معاينة الفاتورة">`;
+};
+
+async function uploadInvoice(file, id) {
+
+  if (!file) return null;
+
+  const path =
+    `orders/${id}/${Date.now()}-${file.name.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    )}`;
+
+  const { error } = await sb
+    .storage
+    .from("invoice-images")
+    .upload(path, file, {
+      upsert: false
+    });
+
+  if (error) throw error;
+
+  return path;
+}
+
+
+/* =====================================
+   إضافة طلب جديد
+===================================== */
+
+$("orderForm").onsubmit = async event => {
+
+  event.preventDefault();
+
+  if (!user || !sb) {
+    toast("سجّل الدخول أولاً");
+    return;
+  }
+
+  try {
+
+    const row = {
+      customer_name: $("customer").value.trim(),
+      phone: $("phone").value.trim(),
+      address: $("address").value.trim(),
+      amount: Number($("amount").value),
+      payment_status: $("payStatus").value,
+      notes: $("notes").value.trim(),
+      status: "جديد",
+      created_by: user.id
+    };
+
+    const { data, error } = await sb
+      .from("orders")
+      .insert(row)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    if (invoiceData) {
+
+      const path = await uploadInvoice(
+        invoiceData,
+        data.id
+      );
+
+      const { error: updateError } = await sb
+        .from("orders")
+        .update({ invoice_path: path })
+        .eq("id", data.id);
+
+      if (updateError) throw updateError;
+    }
+
+    event.target.reset();
+
+    invoiceData = null;
+
+    $("imagePreview").innerHTML = "";
+
+    toast("تم نشر الطلب");
+
+    await loadAll();
+
+    switchTab("orders");
+
+  } catch (error) {
+
+    toast(
+      "تعذر حفظ الطلب: " + error.message
+    );
+  }
+};
+
+
+/* =====================================
+   تحميل الطلبات والموظفين
+===================================== */
+
+async function loadAll() {
+
+  if (!sb || !profile || !user) return;
+
+  let query = sb
+    .from("orders")
+    .select("*")
+    .order("created_at", {
+      ascending: false
+    });
+
+  if (!isAdmin()) {
+    query = query.or(
+      `assigned_to.eq.${user.id},assigned_to.is.null`
+    );
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  orders = data || [];
+
+  const {
+    data: staffData,
+    error: staffError
+  } = await sb
+    .from("profiles")
+    .select("id,name,email,role,active")
+    .order("name");
+
+  if (!staffError) {
+    staff = staffData || [];
+  }
+
+  renderStats();
+  renderOrders();
+  renderRecent();
+  fillStaffSelects();
+}
+
+
+/* =====================================
+   إحصائيات الصفحة الرئيسية
+===================================== */
+
+function renderStats() {
+
+  const total = orders.length;
+
+  const open = orders.filter(order =>
+    !["تم التسليم", "ملغي"].includes(order.status)
+  ).length;
+
+  const done = orders.filter(order =>
+    order.status === "تم التسليم"
+  ).length;
+
+  const late = orders.filter(order =>
+    order.status === "مؤجل"
+  ).length;
+
+  $("stats").innerHTML = [
+    ["كل الطلبات", total],
+    ["قيد العمل", open],
+    ["تم التسليم", done],
+    ["مؤجل", late]
+  ].map(([label, count]) => `
+    <div class="stat">
+      <span>${label}</span>
+      <b>${count}</b>
+    </div>
+  `).join("");
+}
+
+
+/* =====================================
+   بطاقة الطلب
+===================================== */
+
+function orderCard(order) {
+
+  const owner =
+    staff.find(person =>
+      person.id === order.assigned_to
+    )?.name || "لم يستلمه موظف";
+
+  const canClaim =
+    !order.assigned_to &&
+    order.status !== "تم التسليم" &&
+    order.status !== "ملغي";
+
+  const canEdit =
+    isAdmin() ||
+    order.assigned_to === user?.id;
+
+  return `
+    <article class="order">
+
+      <h3>
+        طلب #${esc(order.order_no || order.id.slice(0, 8))}
+        — ${esc(order.customer_name)}
+      </h3>
+
+      <span class="pill ${
+        order.status === "جديد"
+          ? "new"
+          : order.status === "تم التسليم"
+            ? "done"
+            : ""
+      }">
+        ${esc(order.status)}
+      </span>
+
+      <div class="meta">
+
+        📞 ${esc(order.phone)}<br>
+
+        📍 ${esc(order.address)}<br>
+
+        💵 ${money(order.amount)}
+        — ${esc(order.payment_status)}<br>
+
+        👤 ${esc(owner)}<br>
+
+        🗓 ${new Date(order.created_at).toLocaleString("ar-SA")}<br>
+
+        📝 ${esc(order.notes || "لا توجد ملاحظات")}
+
+      </div>
+
+      ${
+        order.invoice_path
+          ? `<button class="secondary"
+              onclick="viewInvoice('${order.id}')">
+              عرض صورة الفاتورة
+            </button>`
+          : ""
+      }
+
+      <div class="actions">
+
+        ${
+          canClaim
+            ? `<button onclick="claimOrder('${order.id}')">
+                استلام الطلب
+              </button>`
+            : ""
+        }
+
+        ${
+          canEdit &&
+          order.status !== "تم التسليم" &&
+          order.status !== "ملغي"
+            ? `
+              <button onclick="nextStatus('${order.id}')">
+                تغيير الحالة
+              </button>
+
+              <button onclick="addNote('${order.id}')">
+                إضافة ملاحظة
+              </button>
+            `
+            : ""
+        }
+
+        ${
+          canEdit &&
+          order.status !== "تم التسليم"
+            ? `<button class="warn"
+                onclick="deliver('${order.id}')">
+                تأكيد التسليم والتحصيل
+              </button>`
+            : ""
+        }
+
+        ${
+          isAdmin()
+            ? `
+              <button onclick="reassign('${order.id}')">
+                إعادة إسناد
+              </button>
+
+              <button class="stop"
+                onclick="cancelOrder('${order.id}')">
+                إلغاء الطلب
+              </button>
+            `
+            : ""
+        }
+
+      </div>
+
+    </article>
+  `;
+}
+
+
+/* =====================================
+   عرض الطلبات والبحث
+===================================== */
+
+function renderOrders() {
+
+  const term =
+    ($("search")?.value || "").toLowerCase();
+
+  const status =
+    $("statusFilter")?.value || "";
+
+  const employee =
+    $("employeeFilter")?.value || "";
+
+  const list = orders.filter(order => {
+
+    return (
+      (!status || order.status === status) &&
+      (!employee || order.assigned_to === employee) &&
+      [
+        order.customer_name,
+        order.phone,
+        order.id,
+        order.order_no
+      ].join(" ").toLowerCase().includes(term)
+    );
+
+  });
+
+  $("ordersList").innerHTML =
+    list.map(orderCard).join("") ||
+    "<div class=panel>لا توجد طلبات مطابقة.</div>";
+}
+
+$("search").oninput = renderOrders;
+$("statusFilter").onchange = renderOrders;
+$("employeeFilter").onchange = renderOrders;
+
+function renderRecent() {
+
+  $("recent").innerHTML =
+    orders.slice(0, 5).map(orderCard).join("") ||
+    "لا توجد طلبات بعد";
+}
+
+
+/* =====================================
+   استلام الطلب
+===================================== */
+
+async function claimOrder(id) {
+
+  const order = orders.find(item =>
+    item.id === id
+  );
+
+  if (!order || order.assigned_to) {
+    toast("تم استلام الطلب بالفعل");
+    return;
+  }
+
+  const { data, error } = await sb
+    .from("orders")
+    .update({
+      assigned_to: user.id,
+      status: "قيد التجهيز"
+    })
+    .eq("id", id)
+    .is("assigned_to", null)
+    .select();
+
+  if (error) {
+    toast(error.message);
+
+  } else if (!data?.length) {
+
+    toast("سبق لموظف آخر استلام الطلب");
+
+  } else {
+
+    await audit(id, "استلام الطلب");
+
+    toast("تم استلام الطلب");
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   تغيير حالة الطلب
+===================================== */
+
+async function nextStatus(id) {
+
+  const order = orders.find(item =>
+    item.id === id
+  );
+
+  if (!order) return;
+
+  let next;
+
+  if (order.status === "جديد") {
+    next = "قيد التجهيز";
+
+  } else if (order.status === "قيد التجهيز") {
+    next = "قيد التغليف";
+
+  } else if (order.status === "قيد التغليف") {
+    next = "في الطريق";
+
+  } else {
+
+    toast("استخدم تأكيد التسليم لإكمال الطلب");
+    return;
+  }
+
+  const { error } = await sb
+    .from("orders")
+    .update({ status: next })
+    .eq("id", id);
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    await audit(
+      id,
+      "تغيير الحالة إلى " + next
+    );
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   إضافة ملاحظة
+===================================== */
+
+async function addNote(id) {
+
+  const note = prompt("اكتب ملاحظة للطلب:");
+
+  if (!note) return;
+
+  const order = orders.find(item =>
+    item.id === id
+  );
+
+  const notes =
+    (order.notes || "") +
+    "\n" +
+    new Date().toLocaleString("ar-SA") +
+    " — " +
+    (profile.name || user.email) +
+    ": " +
+    note;
+
+  const { error } = await sb
+    .from("orders")
+    .update({ notes })
+    .eq("id", id);
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    await audit(id, "إضافة ملاحظة");
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   تأكيد التسليم والتحصيل
+===================================== */
+
+async function deliver(id) {
+
+  const order = orders.find(item =>
+    item.id === id
+  );
+
+  if (!order) return;
+
+  const cash = Number(
+    prompt("المبلغ النقدي المستلم", 0)
+  );
+
+  if (!Number.isFinite(cash) || cash < 0) {
+    return;
+  }
+
+  const transfer = Number(
+    prompt(
+      "مبلغ التحويل المستلم",
+      Math.max(0, order.amount - cash)
+    )
+  );
+
+  if (!Number.isFinite(transfer) || transfer < 0) {
+    return;
+  }
+
+  if (
+    Math.round((cash + transfer) * 100) !==
+    Math.round(order.amount * 100)
+  ) {
+
+    if (!confirm(
+      `إجمالي التحصيل ${money(cash + transfer)}
+لا يساوي مبلغ الطلب ${money(order.amount)}.
+هل تريد المتابعة؟`
+    )) {
+      return;
+    }
+  }
+
+  const recipient = prompt(
+    "اسم الشخص الذي استلم الطلب (اختياري)",
+    ""
+  );
+
+  const { error } = await sb
+    .from("deliveries")
+    .insert({
+      order_id: id,
+      employee_id: user.id,
+      cash_amount: cash,
+      transfer_amount: transfer,
+      recipient_name: recipient || "",
+      notes: ""
+    });
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  const { error: updateError } = await sb
+    .from("orders")
+    .update({
+      status: "تم التسليم",
+      delivered_at: new Date().toISOString()
+    })
+    .eq("id", id);
+
+  if (updateError) {
+
+    toast(
+      "تم تسجيل التحصيل لكن تعذر تحديث حالة الطلب: " +
+      updateError.message
+    );
+
+    return;
+  }
+
+  await audit(id, "تأكيد التسليم");
+
+  toast("تم تسجيل التحصيل وإغلاق الطلب");
+
+  await loadAll();
+}
+
+
+/* =====================================
+   إلغاء الطلب
+===================================== */
+
+async function cancelOrder(id) {
+
+  if (!confirm("تأكيد إلغاء الطلب؟")) return;
+
+  const { error } = await sb
+    .from("orders")
+    .update({ status: "ملغي" })
+    .eq("id", id);
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    await audit(id, "إلغاء الطلب");
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   إعادة إسناد الطلب
+===================================== */
+
+async function reassign(id) {
+
+  const options = staff.filter(person =>
+    person.active &&
+    person.role === "employee"
+  );
+
+  if (!options.length) {
+    toast("لا يوجد موظفون فعالون");
+    return;
+  }
+
+  const choice = prompt(
+    "أدخل رقم الموظف من القائمة:\n" +
+    options.map((person, index) =>
+      `${index + 1}. ${person.name}`
+    ).join("\n")
+  );
+
+  if (choice === null) return;
+
+  const index = Number(choice) - 1;
+
+  if (
+    !Number.isInteger(index) ||
+    !options[index]
+  ) {
+    toast("رقم الموظف غير صحيح");
+    return;
+  }
+
+  const oldEmployee =
+    orders.find(order => order.id === id)?.assigned_to || null;
+
+  const { error } = await sb
+    .from("orders")
+    .update({
+      assigned_to: options[index].id
+    })
+    .eq("id", id);
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    await sb.from("assignment_history").insert({
+      order_id: id,
+      old_employee: oldEmployee,
+      new_employee: options[index].id,
+      changed_by: user.id
+    });
+
+    await audit(
+      id,
+      "إعادة إسناد إلى " + options[index].name
+    );
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   عرض صورة الفاتورة
+===================================== */
+
+async function viewInvoice(id) {
+
+  const order = orders.find(item =>
+    item.id === id
+  );
+
+  if (!order?.invoice_path) return;
+
+  const { data, error } = await sb
+    .storage
+    .from("invoice-images")
+    .createSignedUrl(order.invoice_path, 300);
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  window.open(
+    data.signedUrl,
+    "_blank",
+    "noopener"
+  );
+}
+
+
+/* =====================================
+   سجل العمليات
+===================================== */
+
+async function audit(id, action) {
+
+  const { error } = await sb
+    .from("audit_logs")
+    .insert({
+      order_id: id,
+      actor_id: user.id,
+      action
+    });
+
+  if (error) {
+    console.warn(
+      "Audit log error:",
+      error.message
+    );
+  }
+}
+
+
+/* =====================================
+   قوائم الموظفين
+===================================== */
+
+function fillStaffSelects() {
+
+  const options = staff
+    .filter(person => person.role === "employee")
+    .map(person => `
+      <option value="${person.id}">
+        ${esc(person.name)}
+      </option>
+    `)
+    .join("");
+
+  $("employeeFilter").innerHTML =
+    '<option value="">كل الموظفين</option>' +
+    options;
+
+  $("settleEmployee").innerHTML = options;
+}
+
+
+/* =====================================
+   الأرصدة والتسويات
+===================================== */
+
+async function loadBalances() {
+
+  if (
+    !isAdmin() &&
+    profile?.role !== "employee"
+  ) {
+    toast("ليس لديك صلاحية");
+    return;
+  }
+
+  let query = sb
+    .from("employee_balances")
+    .select("*");
+
+  if (!isAdmin()) {
+    query = query.eq(
+      "employee_id",
+      user.id
+    );
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    toast(error.message);
+    return;
+  }
+
+  const rows = data || [];
+
+  $("balancesList").innerHTML = `
+    <div class="panel">
+      <table class="table">
+        <tr>
+          <th>الموظف</th>
+          <th>نقد</th>
+          <th>تحويل</th>
+        </tr>
+
+        ${rows.map(balance => `
+          <tr>
+            <td>
+              ${esc(
+                staff.find(person =>
+                  person.id === balance.employee_id
+                )?.name || "موظف"
+              )}
+            </td>
+
+            <td>${money(balance.cash_balance)}</td>
+
+            <td>${money(balance.transfer_balance)}</td>
+          </tr>
+        `).join("")}
+
+      </table>
+    </div>
+  `;
+
+  if (isAdmin()) {
+
+    const {
+      data: history,
+      error: historyError
+    } = await sb
+      .from("settlements")
+      .select("*")
+      .order("created_at", {
+        ascending: false
+      })
+      .limit(50);
+
+    if (historyError) {
+      toast(historyError.message);
+      return;
+    }
+
+    $("settlementHistory").innerHTML =
+      "<h3>آخر التسويات</h3>" +
+
+      (history || []).map(item => `
+        <p>
+          ${money(item.amount)}
+          — ${esc(item.type)}
+          — ${new Date(item.created_at).toLocaleString("ar-SA")}
+          — ${esc(item.note || "")}
+        </p>
+      `).join("");
+  }
+}
+
+
+/* =====================================
+   تسجيل التسوية
+===================================== */
+
+$("settleBtn").onclick = async () => {
+
+  if (!isAdmin()) {
+    toast("هذه العملية للمدير فقط");
+    return;
+  }
+
+  const employee = $("settleEmployee").value;
+  const type = $("settleType").value;
+  const amount = Number($("settleAmount").value);
+  const note = $("settleNote").value;
+
+  if (
+    !employee ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  ) {
+    toast("أدخل الموظف والمبلغ");
+    return;
+  }
+
+  const { error } = await sb
+    .from("settlements")
+    .insert({
+      employee_id: employee,
+      type,
+      amount,
+      note,
+      created_by: user.id
+    });
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    toast("تم تسجيل التسوية");
+
+    $("settleAmount").value = "";
+
+    await loadBalances();
+  }
+};
+
+
+/* =====================================
+   إدارة الموظفين
+===================================== */
+
+function renderStaff() {
+
+  $("staffList").innerHTML =
+    staff.map(person => `
+
+      <div class="order">
+
+        <b>${esc(person.name)}</b>
+        — ${esc(person.email || "")}
+
+        <br>
+
+        <span class="pill">
+          ${esc(person.role)}
+        </span>
+
+        <span class="pill">
+          ${person.active ? "فعال" : "معطل"}
+        </span>
+
+        ${
+          isAdmin() &&
+          person.role === "employee"
+            ? `
+              <button
+                class="secondary"
+                onclick="toggleStaff(
+                  '${person.id}',
+                  ${!person.active}
+                )">
+                ${person.active ? "تعطيل" : "تفعيل"}
+              </button>
+            `
+            : ""
+        }
+
+      </div>
+
+    `).join("");
+}
+
+
+/* =====================================
+   تفعيل وتعطيل موظف
+===================================== */
+
+async function toggleStaff(id, active) {
+
+  const { error } = await sb
+    .from("profiles")
+    .update({ active })
+    .eq("id", id);
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    await sb.from("audit_logs").insert({
+      actor_id: user.id,
+      action:
+        (active ? "تفعيل" : "تعطيل") +
+        " موظف " + id
+    });
+
+    await loadAll();
+  }
+}
+
+
+/* =====================================
+   إضافة موظف
+===================================== */
+
+$("addStaff").onclick = async () => {
+
+  if (!isAdmin()) {
+    toast("للمدير فقط");
+    return;
+  }
+
+  const id = $("staffUid").value.trim();
+  const name = $("staffName").value.trim();
+  const email = $("staffEmail").value.trim();
+
+  if (!id || !name) {
+    toast("أدخل UUID والاسم");
+    return;
+  }
+
+  const { error } = await sb
+    .from("profiles")
+    .upsert({
+      id,
+      name,
+      email,
+      role: "employee",
+      active: true
+    });
+
+  if (error) {
+
+    toast(error.message);
+
+  } else {
+
+    toast("تم ربط الموظف");
+
+    await loadAll();
+  }
+};
+
+
+/* =====================================
+   التقارير
+===================================== */
+
+$("reportBtn").onclick = () => {
+
+  const from = $("fromDate").value;
+  const to = $("toDate").value;
+
+  const list = orders.filter(order => {
+
+    const date = order.created_at.slice(0, 10);
+
+    return (
+      (!from || date >= from) &&
+      (!to || date <= to)
+    );
+  });
+
+  const sum = list.reduce(
+    (total, order) =>
+      total + Number(order.amount || 0),
+    0
+  );
+
+  $("reportOutput").innerHTML = `
+
+    <p>
+      عدد الطلبات:
+      <b>${list.length}</b>
+    </p>
+
+    <p>
+      إجمالي قيمة الطلبات:
+      <b>${money(sum)}</b>
+    </p>
+
+    <p>
+      تم التسليم:
+      <b>
+        ${list.filter(order =>
+          order.status === "تم التسليم"
+        ).length}
+      </b>
+    </p>
+
+    <p>
+      قيد العمل:
+      <b>
+        ${list.filter(order =>
+          !["تم التسليم", "ملغي"].includes(order.status)
+        ).length}
+      </b>
+    </p>
+
+  `;
+
+  window.reportData = list;
+};
+
+
+/* =====================================
+   تصدير CSV
+===================================== */
+
+$("csvBtn").onclick = () => {
+
+  const list = window.reportData || orders;
+
+  const csv = [
+
+    "رقم الطلب,العميل,الجوال,العنوان,المبلغ,الحالة,الموظف,تاريخ الإنشاء",
+
+    ...list.map(order => [
+
+      order.order_no || order.id,
+      order.customer_name,
+      order.phone,
+      order.address,
+      order.amount,
+      order.status,
+
+      staff.find(person =>
+        person.id === order.assigned_to
+      )?.name || "",
+
+      order.created_at
+
+    ].map(value =>
+      '"' +
+      String(value ?? "").replace(/"/g, '""') +
+      '"'
+    ).join(","))
+
+  ].join("\n");
+
+  const url = URL.createObjectURL(
+    new Blob(
+      ["\ufeff" + csv],
+      { type: "text/csv;charset=utf-8" }
+    )
+  );
+
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "talabat-report.csv";
+
+  link.click();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+};
+
+
+/* =====================================
+   تشغيل التطبيق بعد تحميل الصفحة
+===================================== */
+
+window.addEventListener("load", () => {
+
+  init().catch(error => {
+
+    console.error(
+      "Startup failure:",
+      error
+    );
+
+    sb = null;
+
+    showLogin();
+
+    $("connectionState").textContent =
+      "خطأ في تشغيل التطبيق: " +
+      error.message;
+
+    toast(
+      "خطأ في التشغيل: " +
+      error.message
+    );
+
+  });
+
+});
