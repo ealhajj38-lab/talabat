@@ -1,3 +1,4 @@
+
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -8,6 +9,8 @@ let profile = null;
 let orders = [];
 let staff = [];
 let invoiceData = null;
+let toastTimer = null;
+let authListenerReady = false;
 
 const statuses = [
   "جديد",
@@ -19,6 +22,10 @@ const statuses = [
   "ملغي"
 ];
 
+/* =====================================
+   الرسائل والأدوات المساعدة
+===================================== */
+
 function toast(message) {
   const el = $("toast");
   if (!el) return;
@@ -26,9 +33,27 @@ function toast(message) {
   el.textContent = message;
   el.style.display = "block";
 
-  setTimeout(() => {
+  clearTimeout(toastTimer);
+
+  toastTimer = setTimeout(() => {
     el.style.display = "none";
-  }, 3200);
+  }, 7000);
+}
+
+function showConnectionMessage(message) {
+  const el = $("connectionState");
+  if (el) el.textContent = message;
+}
+
+function errorDetails(error) {
+  if (!error) return "خطأ غير معروف";
+
+  return [
+    error.message,
+    error.code ? "Code: " + error.code : "",
+    error.details ? "Details: " + error.details : "",
+    error.hint ? "Hint: " + error.hint : ""
+  ].filter(Boolean).join(" | ");
 }
 
 function esc(value = "") {
@@ -53,11 +78,16 @@ function isAdmin() {
 }
 
 function showLogin() {
-  $("login").hidden = false;
-  $("mainUI").hidden = true;
+  if ($("login")) $("login").hidden = false;
+  if ($("mainUI")) $("mainUI").hidden = true;
 }
 
 function showApp() {
+  if (!profile || !user) {
+    showLogin();
+    return;
+  }
+
   $("login").hidden = true;
   $("mainUI").hidden = false;
 
@@ -101,8 +131,9 @@ async function init() {
   if (!config) {
     showLogin();
 
-    $("connectionState").textContent =
-      "لم يتم تحميل config.js. تحقق من وجود الملف في جذر الموقع.";
+    showConnectionMessage(
+      "لم يتم تحميل config.js. تحقق من وجود الملف في جذر الموقع."
+    );
 
     toast("تعذر تحميل ملف config.js");
     return;
@@ -117,8 +148,9 @@ async function init() {
   ) {
     showLogin();
 
-    $("connectionState").textContent =
-      "بيانات Supabase غير مكتملة أو رابط المشروع غير صحيح.";
+    showConnectionMessage(
+      "بيانات Supabase غير مكتملة أو رابط المشروع غير صحيح."
+    );
 
     toast("تحقق من بيانات config.js");
     return;
@@ -130,8 +162,9 @@ async function init() {
   ) {
     showLogin();
 
-    $("connectionState").textContent =
-      "لم يتم تحميل مكتبة Supabase. تحقق من اتصال الإنترنت.";
+    showConnectionMessage(
+      "لم يتم تحميل مكتبة Supabase. تحقق من اتصال الإنترنت."
+    );
 
     toast("مكتبة Supabase لم يتم تحميلها");
     return;
@@ -143,57 +176,77 @@ async function init() {
       config.SUPABASE_ANON_KEY
     );
 
+    showConnectionMessage("جارٍ التحقق من جلسة الدخول...");
+
     const { data, error } = await sb.auth.getSession();
 
     if (error) throw error;
 
     if (data?.session?.user) {
       user = data.session.user;
-      await loadProfile();
-    }
 
-    if (user && profile) {
-      showApp();
+      await loadProfile();
+
+      if (user && profile) {
+        showApp();
+      } else {
+        showLogin();
+      }
     } else {
+      user = null;
+      profile = null;
       showLogin();
 
-      if (user && !profile) {
-        $("connectionState").textContent =
-          "تم الاتصال، لكن لا يوجد ملف مستخدم مرتبط بهذا الحساب في جدول profiles.";
-      }
+      showConnectionMessage(
+        "تم الاتصال بـ Supabase. أدخل بيانات تسجيل الدخول."
+      );
     }
 
-    sb.auth.onAuthStateChange((event, session) => {
+    if (!authListenerReady) {
+      authListenerReady = true;
 
-      setTimeout(async () => {
-        try {
-          if (session?.user) {
-            user = session.user;
+      sb.auth.onAuthStateChange((event, session) => {
 
-            await loadProfile();
+        setTimeout(async () => {
+          try {
+            if (session?.user) {
+              user = session.user;
 
-            if (profile) {
-              showApp();
+              await loadProfile();
+
+              if (profile) {
+                showApp();
+              } else {
+                showLogin();
+              }
+
             } else {
+              user = null;
+              profile = null;
+              orders = [];
+              staff = [];
+
               showLogin();
+
+              showConnectionMessage(
+                "تم تسجيل الخروج. يمكنك تسجيل الدخول مجدداً."
+              );
             }
 
-          } else {
-            user = null;
-            profile = null;
-            showLogin();
+          } catch (error) {
+            console.error("Auth state error:", error);
+
+            showConnectionMessage(
+              "تعذر تحديث حالة تسجيل الدخول: " +
+              errorDetails(error)
+            );
+
+            toast("تعذر تحديث حالة تسجيل الدخول");
           }
+        }, 0);
 
-        } catch (error) {
-          console.error("Auth state error:", error);
-          toast(
-            "تعذر تحديث حالة تسجيل الدخول: " +
-            error.message
-          );
-        }
-      }, 0);
-
-    });
+      });
+    }
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
@@ -206,17 +259,16 @@ async function init() {
         });
     }
 
-    $("connectionState").textContent =
-      "تم تحميل إعدادات الاتصال. بانتظار تسجيل الدخول.";
-
   } catch (error) {
     console.error("Initialization error:", error);
 
     sb = null;
     showLogin();
 
-    $("connectionState").textContent =
-      "فشل الاتصال بـ Supabase: " + error.message;
+    showConnectionMessage(
+      "فشل الاتصال بـ Supabase: " +
+      errorDetails(error)
+    );
 
     toast("فشل الاتصال: " + error.message);
   }
@@ -224,32 +276,106 @@ async function init() {
 
 
 /* =====================================
-   ملف المستخدم
+   تحميل ملف المستخدم
 ===================================== */
 
 async function loadProfile() {
-  if (!sb || !user) return null;
-
-  const { data, error } = await sb
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (error) {
+  if (!sb || !user) {
     profile = null;
 
-    toast(
-      "تعذر تحميل ملف المستخدم: " +
-      error.message
+    showConnectionMessage(
+      "لا توجد جلسة مستخدم نشطة."
     );
 
     return null;
   }
 
-  profile = data || null;
+  try {
+    // التحقق من المستخدم الفعلي في جلسة Supabase
+    const { data: authData, error: authError } =
+      await sb.auth.getUser();
 
-  return profile;
+    if (authError) throw authError;
+
+    const authUser = authData?.user;
+
+    if (!authUser) {
+      throw new Error(
+        "لم يتم العثور على مستخدم في جلسة الدخول."
+      );
+    }
+
+    user = authUser;
+
+    console.log("Authenticated user:", {
+      id: user.id,
+      email: user.email
+    });
+
+    showConnectionMessage(
+      "تم التحقق من الحساب. جارٍ تحميل ملف المستخدم..."
+    );
+
+    // تحميل ملف المستخدم من profiles
+    const { data, error } = await sb
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (error) {
+      throw error;
+    }
+
+    if (!data) {
+      profile = null;
+
+      const message =
+        "الحساب مسجل بنجاح، لكن لم يتم العثور على صف مطابق في profiles. " +
+        "معرّف المستخدم: " + user.id +
+        " | البريد: " + (user.email || "");
+
+      showConnectionMessage(message);
+      console.error(message);
+
+      return null;
+    }
+
+    if (data.active === false) {
+      profile = null;
+
+      showConnectionMessage(
+        "الحساب موجود في profiles لكنه معطل. تواصل مع المدير."
+      );
+
+      return null;
+    }
+
+    profile = data;
+
+    showConnectionMessage(
+      "تم تحميل ملف المستخدم بنجاح: " +
+      (profile.name || profile.email || "")
+    );
+
+    console.log("Loaded profile:", profile);
+
+    return profile;
+
+  } catch (error) {
+    profile = null;
+
+    const details = errorDetails(error);
+
+    showConnectionMessage(
+      "تعذر تحميل ملف المستخدم: " + details +
+      " | UID: " + (user?.id || "غير متوفر")
+    );
+
+    console.error("Profile loading error:", error);
+
+    return null;
+  }
 }
 
 
@@ -261,7 +387,7 @@ $("loginBtn").onclick = async () => {
 
   if (!sb) {
     toast(
-      "الاتصال غير جاهز. راجع حالة الاتصال في الإعدادات."
+      "الاتصال غير جاهز. راجع حالة الاتصال."
     );
     return;
   }
@@ -274,35 +400,80 @@ $("loginBtn").onclick = async () => {
     return;
   }
 
-  const { data, error } =
-    await sb.auth.signInWithPassword({
-      email,
-      password
-    });
+  const button = $("loginBtn");
+  button.disabled = true;
 
-  if (error) {
-    toast(error.message);
-    return;
-  }
+  showConnectionMessage("جارٍ تسجيل الدخول...");
 
-  user = data.user;
+  try {
+    const { data, error } =
+      await sb.auth.signInWithPassword({
+        email,
+        password
+      });
 
-  await loadProfile();
+    if (error) throw error;
 
-  if (profile) {
-    showApp();
-  } else {
-    await sb.auth.signOut();
+    user = data.user || data.session?.user || null;
 
-    toast(
-      "الحساب موجود، لكن ملفه غير موجود في profiles. يجب ربط الحساب أولاً."
+    if (!user) {
+      throw new Error(
+        "تم تنفيذ تسجيل الدخول لكن لم يتم استلام بيانات المستخدم."
+      );
+    }
+
+    const loadedProfile = await loadProfile();
+
+    if (loadedProfile) {
+      showApp();
+
+      toast("تم تسجيل الدخول بنجاح");
+
+    } else {
+      // لا نسجل خروج المستخدم تلقائياً.
+      // نحتفظ بالجلسة لعرض الخطأ الحقيقي وتشخيصه.
+      showLogin();
+
+      toast(
+        "تم تسجيل الدخول، لكن تعذر تحميل ملف المستخدم. راجع رسالة الاتصال."
+      );
+    }
+
+  } catch (error) {
+    console.error("Login error:", error);
+
+    showConnectionMessage(
+      "فشل تسجيل الدخول: " + errorDetails(error)
     );
+
+    toast(error.message || "تعذر تسجيل الدخول");
+
+  } finally {
+    button.disabled = false;
   }
 };
 
 $("logoutBtn").onclick = async () => {
-  if (sb) {
-    await sb.auth.signOut();
+  if (!sb) return;
+
+  try {
+    const { error } = await sb.auth.signOut();
+
+    if (error) throw error;
+
+    user = null;
+    profile = null;
+    orders = [];
+    staff = [];
+
+    showLogin();
+
+    showConnectionMessage(
+      "تم تسجيل الخروج بنجاح."
+    );
+
+  } catch (error) {
+    toast("تعذر تسجيل الخروج: " + error.message);
   }
 };
 
@@ -466,6 +637,8 @@ async function loadAll() {
 
   if (!staffError) {
     staff = staffData || [];
+  } else {
+    console.warn("Staff loading error:", staffError);
   }
 
   renderStats();
@@ -1471,9 +1644,10 @@ window.addEventListener("load", () => {
 
     showLogin();
 
-    $("connectionState").textContent =
+    showConnectionMessage(
       "خطأ في تشغيل التطبيق: " +
-      error.message;
+      errorDetails(error)
+    );
 
     toast(
       "خطأ في التشغيل: " +
