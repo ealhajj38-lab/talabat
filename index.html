@@ -13,53 +13,113 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img src="icon-192.png" alt="طلبات"><div><strong>طلبات</strong><small>إدارة الطلبات والتوصيل</small></div></div>
-    <button id="logoutBtn" class="quiet hidden">تغيير الاسم</button>
+    <div class="brand">
+      <img src="icon-192.png" alt="طلبات">
+      <div>
+        <strong>طلبات</strong>
+        <small>إدارة الطلبات والتوصيل</small>
+      </div>
+    </div>
+    <button id="logoutBtn" class="quiet hidden" type="button">تغيير الاسم</button>
   </header>
 
   <main id="loginView" class="login-wrap">
     <section class="login-card">
-      <img class="hero-icon" src="icon-512.png" alt="أيقونة طلبات">
+      <img class="hero-icon" src="icon-512.png" alt="طلبات">
       <h1>مرحبًا بك في طلبات</h1>
       <p>اكتب اسمك للدخول إلى لوحة الطلبات المشتركة.</p>
-      <label for="userName">اسم الموظف / المستخدم</label>
+      <label for="userName">اسم المستخدم</label>
       <input id="userName" maxlength="60" autocomplete="name" placeholder="اكتب اسمك هنا">
-      <button id="loginBtn" class="primary full">دخول</button>
+      <button id="loginBtn" class="primary full" type="button">دخول</button>
       <p class="muted tiny">يظهر اسمك في سجل الطلبات.</p>
     </section>
   </main>
 
   <main id="appView" class="hidden">
-    <div class="welcome"><span>أهلًا، <b id="currentName"></b></span><button id="refreshBtn" class="quiet">تحديث</button></div>
+    <div class="welcome">
+      <span>أهلًا، <b id="currentName"></b></span>
+      <button id="refreshBtn" class="quiet" type="button">تحديث</button>
+    </div>
+
     <nav class="tabs" aria-label="أقسام التطبيق">
-      <button data-tab="available" class="tab active">الطلبات المتاحة</button>
-      <button data-tab="pending" class="tab">قيد الانتظار</button>
-      <button data-tab="completed" class="tab">مكتمل</button>
+      <button data-tab="available" class="tab active" type="button">الطلبات المتاحة</button>
+      <button data-tab="pending" class="tab" type="button">قيد الانتظار</button>
+      <button data-tab="completed" class="tab" type="button">مكتمل</button>
     </nav>
 
     <section id="availableTab" class="tab-panel">
-      <div class="section-head"><h2>الطلبات المتاحة للجميع</h2><button id="newOrderBtn" class="primary">+ إضافة طلب</button></div>
+      <div class="section-head">
+        <h2>الطلبات المتاحة للجميع</h2>
+        <button id="newOrderBtn" class="primary" type="button">+ إضافة طلب</button>
+      </div>
       <div id="availableList" class="cards"></div>
     </section>
-    <section id="pendingTab" class="tab-panel hidden"><h2>الطلبات التي استلمتها</h2><div id="pendingList" class="cards"></div></section>
-    <section id="completedTab" class="tab-panel hidden"><h2>الطلبات المكتملة</h2><div id="completedList" class="cards"></div></section>
+
+    <section id="pendingTab" class="tab-panel hidden">
+      <h2>الطلبات التي استلمتها</h2>
+      <div id="pendingList" class="cards"></div>
+    </section>
+
+    <section id="completedTab" class="tab-panel hidden">
+      <h2>الطلبات المكتملة</h2>
+      <div id="completedList" class="cards"></div>
+    </section>
   </main>
 
   <dialog id="orderDialog">
     <form id="orderForm" class="dialog-form">
-      <div class="section-head"><h2>إضافة طلب جديد</h2><button type="button" class="quiet closeDialog">✕</button></div>
-      <label>اسم العميل / الجهة</label><input name="customer" required maxlength="120">
-      <label>رقم التواصل (اختياري)</label><input name="phone" inputmode="tel" maxlength="40">
-      <label>وصف الطلب</label><textarea name="details" required rows="3"></textarea>
-      <label>الموقع / العنوان</label><input name="address" required maxlength="250">
-      <label>المبلغ</label><input name="amount" type="number" min="0" step="1" inputmode="numeric" required>
-      <label>طريقة الدفع</label><select name="payment"><option value="paid">مدفوع</option><option value="cod">الدفع عند الاستلام</option></select>
-      <label>صورة الفاتورة أو الطلب (اختياري)</label><input name="invoice" type="file" accept="image/*">
+      <div class="section-head">
+        <h2>إضافة طلب جديد</h2>
+        <button type="button" class="quiet closeDialog">✕</button>
+      </div>
+
+      <label for="customer">اسم العميل / الجهة</label>
+      <input id="customer" name="customer" required maxlength="120">
+
+      <label for="phone">رقم التواصل (اختياري)</label>
+      <input id="phone" name="phone" inputmode="tel" maxlength="40">
+
+      <label for="details">وصف الطلب</label>
+      <textarea id="details" name="details" required rows="3"></textarea>
+
+      <label for="address">الموقع / العنوان</label>
+      <input id="address" name="address" required maxlength="250">
+
+      <label for="amount">المبلغ</label>
+      <input id="amount" name="amount" type="number" min="0" step="0.01" required>
+
+      <label for="invoice">صورة الفاتورة أو الطلب (اختياري)</label>
+      <input id="invoice" name="invoice" type="file" accept="image/*">
+
       <button class="primary full" type="submit">حفظ الطلب</button>
     </form>
   </dialog>
 
+  <dialog id="paymentDialog">
+    <form id="paymentForm" class="dialog-form">
+      <div class="section-head">
+        <h2>إكمال الطلب</h2>
+        <button id="closePaymentBtn" type="button" class="quiet">✕</button>
+      </div>
+
+      <p>اختر طريقة الدفع:</p>
+
+      <label>
+        <input type="radio" name="paymentMethod" value="cash" required>
+        نقدي
+      </label>
+
+      <label>
+        <input type="radio" name="paymentMethod" value="transfer" required>
+        تحويل
+      </label>
+
+      <button class="primary full" type="submit">تأكيد الإكمال</button>
+    </form>
+  </dialog>
+
   <div id="toast" role="status" class="toast hidden"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
