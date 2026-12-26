@@ -77,10 +77,10 @@ create policy "movements_public_read" on public.shared_movements for select to a
 drop policy if exists "movements_public_insert" on public.shared_movements;
 create policy "movements_public_insert" on public.shared_movements for insert to anon, authenticated with check (true);
 
-drop policy if exists "audit_public_read" on public.audit_logs;
-create policy "audit_public_read" on public.audit_logs for select to anon, authenticated using (true);
-drop policy if exists "audit_public_insert" on public.audit_logs;
-create policy "audit_public_insert" on public.audit_logs for insert to anon, authenticated with check (true);
+drop policy if exists "audit_public_read" on public.order_audit_logs;
+create policy "audit_public_read" on public.order_audit_logs for select to anon, authenticated using (true);
+drop policy if exists "audit_public_insert" on public.order_audit_logs;
+create policy "audit_public_insert" on public.order_audit_logs for insert to anon, authenticated with check (true);
 
 insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 values ('invoice-images','invoice-images',true,5242880,array['image/jpeg','image/png','image/webp','image/heic'])
@@ -89,3 +89,15 @@ drop policy if exists "invoice_public_upload" on storage.objects;
 create policy "invoice_public_upload" on storage.objects for insert to anon, authenticated with check (bucket_id='invoice-images');
 drop policy if exists "invoice_public_read" on storage.objects;
 create policy "invoice_public_read" on storage.objects for select to anon, authenticated using (bucket_id='invoice-images');
+
+
+-- إضافة حقول الدفع قبل تنظيف السجلات القديمة
+alter table public.orders add column if not exists payment_status text not null default 'cod';
+alter table public.orders add column if not exists payment_method text;
+
+-- تنظيف البيانات القديمة بالكامل مع الإبقاء على الجداول وإعدادات التطبيق
+-- حذف الطلبات وسجل التدقيق والحركات المالية القديمة نهائيًا
+truncate table public.orders, public.order_audit_logs, public.shared_movements restart identity;
+
+-- لا تحذف صور التخزين عبر SQL؛ احذف ملفات bucket invoice-images من Storage
+-- يدويًا من لوحة Supabase إذا كنت تريد مسح الصور القديمة أيضًا.

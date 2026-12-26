@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#123c35">
-  <meta name="description" content="طلبات - إدارة الطلبات والتوصيل والأرصدة">
+  <meta name="description" content="طلبات - إدارة الطلبات والتوصيل">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -25,7 +25,7 @@
       <label for="userName">اسم الموظف / المستخدم</label>
       <input id="userName" maxlength="60" autocomplete="name" placeholder="اكتب اسمك هنا">
       <button id="loginBtn" class="primary full">دخول</button>
-      <p class="muted tiny">يظهر اسمك في سجل الطلبات والحركات.</p>
+      <p class="muted tiny">يظهر اسمك في سجل الطلبات.</p>
     </section>
   </main>
 
@@ -35,7 +35,6 @@
       <button data-tab="available" class="tab active">الطلبات المتاحة</button>
       <button data-tab="pending" class="tab">قيد الانتظار</button>
       <button data-tab="completed" class="tab">مكتمل</button>
-      <button data-tab="balances" class="tab">الأرصدة</button>
     </nav>
 
     <section id="availableTab" class="tab-panel">
@@ -44,11 +43,6 @@
     </section>
     <section id="pendingTab" class="tab-panel hidden"><h2>الطلبات التي استلمتها</h2><div id="pendingList" class="cards"></div></section>
     <section id="completedTab" class="tab-panel hidden"><h2>الطلبات المكتملة</h2><div id="completedList" class="cards"></div></section>
-    <section id="balancesTab" class="tab-panel hidden">
-      <div class="section-head"><h2>الأرصدة المشتركة</h2><button id="movementBtn" class="primary">+ حركة مالية</button></div>
-      <div id="balanceSummary" class="balance-summary"></div>
-      <div id="movementList" class="cards"></div>
-    </section>
   </main>
 
   <dialog id="orderDialog">
@@ -58,21 +52,13 @@
       <label>رقم التواصل (اختياري)</label><input name="phone" inputmode="tel" maxlength="40">
       <label>وصف الطلب</label><textarea name="details" required rows="3"></textarea>
       <label>الموقع / العنوان</label><input name="address" required maxlength="250">
-      <label>المبلغ المطلوب (ريال)</label><input name="amount" type="number" min="0" step="0.01" required>
+      <label>المبلغ</label><input name="amount" type="number" min="0" step="1" inputmode="numeric" required>
+      <label>طريقة الدفع</label><select name="payment"><option value="paid">مدفوع</option><option value="cod">الدفع عند الاستلام</option></select>
       <label>صورة الفاتورة أو الطلب (اختياري)</label><input name="invoice" type="file" accept="image/*">
       <button class="primary full" type="submit">حفظ الطلب</button>
     </form>
   </dialog>
 
-  <dialog id="movementDialog">
-    <form id="movementForm" class="dialog-form">
-      <div class="section-head"><h2>إضافة حركة مالية</h2><button type="button" class="quiet closeDialog">✕</button></div>
-      <label>نوع الحركة</label><select name="kind"><option value="in">مبلغ مستلم</option><option value="out">مبلغ مصروف</option></select>
-      <label>المبلغ (ريال)</label><input name="amount" type="number" min="0.01" step="0.01" required>
-      <label>البيان / رقم الطلب</label><input name="note" required maxlength="250">
-      <button class="primary full" type="submit">حفظ الحركة</button>
-    </form>
-  </dialog>
   <div id="toast" role="status" class="toast hidden"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
