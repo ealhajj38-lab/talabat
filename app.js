@@ -484,7 +484,8 @@ $("refreshBtn").onclick = () => loadAll();
    صور الفواتير
 ===================================== */
 
-$("invoiceImage").onchange = event => {
+const invoiceImageInput = $("invoiceImage");
+if (invoiceImageInput) invoiceImageInput.onchange = event => {
 
   const file = event.target.files?.[0];
 
@@ -499,9 +500,11 @@ $("invoiceImage").onchange = event => {
 
   invoiceData = file;
 
-  $("imagePreview").innerHTML =
-    `<img src="${URL.createObjectURL(file)}"
-      alt="معاينة الفاتورة">`;
+  const imagePreview = $("imagePreview");
+  if (imagePreview) {
+    imagePreview.innerHTML =
+      `<img src="${URL.createObjectURL(file)}" alt="معاينة الفاتورة">`;
+  }
 };
 
 async function uploadInvoice(file, id) {
