@@ -434,19 +434,19 @@ $("loginBtn").onclick = async () => {
       // نحتفظ بالجلسة لعرض الخطأ الحقيقي وتشخيصه.
       showLogin();
 
-      toast(
-        "تم تسجيل الدخول، لكن تعذر تحميل ملف المستخدم. راجع رسالة الاتصال."
-      );
+      const visibleError = $("connectionState")?.textContent ||
+        "لم يتم تحميل ملف المستخدم. تحقق من صلاحيات profiles وسياسة RLS.";
+      toast(visibleError);
+      console.error("Login succeeded but profile loading failed:", visibleError);
     }
 
   } catch (error) {
     console.error("Login error:", error);
 
-    showConnectionMessage(
-      "فشل تسجيل الدخول: " + errorDetails(error)
-    );
-
-    toast(error.message || "تعذر تسجيل الدخول");
+    const visibleError = "فشل تسجيل الدخول: " + errorDetails(error);
+    showConnectionMessage(visibleError);
+    toast(visibleError);
+    console.error("Login error details:", visibleError);
 
   } finally {
     button.disabled = false;
