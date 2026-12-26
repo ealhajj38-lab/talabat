@@ -503,7 +503,8 @@ if (invoiceImageInput) invoiceImageInput.onchange = event => {
   const imagePreview = $("imagePreview");
   if (imagePreview) {
     imagePreview.innerHTML =
-      `<img src="${URL.createObjectURL(file)}" alt="معاينة الفاتورة">`;
+      `<img src="${URL.createObjectURL(file)}"
+        alt="معاينة الفاتورة">`;
   }
 };
 
