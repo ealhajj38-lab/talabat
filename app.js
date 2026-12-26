@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const cfg=window.APP_CONFIG;
 const db=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_KEY);
-let person={name:'',id:null},orders=[],toastTimer,pendingFilter='all',installPrompt=null;
+let person={name:'',id:null},orders=[],toastTimer,pendingFilter='all';
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),3500)}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -29,11 +29,16 @@ function orderCard(o,mode){
 }
 function render(){
  $('availableList').innerHTML=orders.filter(o=>o.status!=='completed').map(o=>orderCard(o,'available')).join('')||'<p class="muted">لا توجد طلبات حاليًا.</p>';
- const pendingOrders=orders.filter(o=>o.status!=='completed'&&!!o.claimed_by&&(pendingFilter==='all'||o.claimed_by===person.id));
- $('pendingList').innerHTML=pendingOrders.map(o=>orderCard(o,'pending')).join('')|| (pendingFilter==='all'?'<p class="muted">لا توجد طلبات قيد الانتظار.</p>':'<p class="muted">لا توجد طلبات استلمتها من قبلك.</p>');
- $('pendingAllBtn').classList.toggle('active-filter',pendingFilter==='all');
- $('pendingMineBtn').classList.toggle('active-filter',pendingFilter==='mine');
+ const pending=orders.filter(o=>o.status!=='completed'&&!!o.claimed_by);
+ const pendingShown=pendingFilter==='mine'?pending.filter(o=>o.claimed_by===person.id):pending;
+ $('pendingList').innerHTML=pendingShown.map(o=>orderCard(o,'pending')).join('')||`<p class="muted">${pendingFilter==='mine'?'لا توجد طلبات استلمتها أنت.':'لا توجد طلبات قيد الانتظار.'}</p>`;
  $('completedList').innerHTML=orders.filter(o=>o.status==='completed').map(o=>orderCard(o,'completed')).join('')||'<p class="muted">لا توجد طلبات مكتملة.</p>';
+ updatePendingFilterButtons();
+}
+function updatePendingFilterButtons(){
+ const all=$('pendingAllBtn'),mine=$('pendingMineBtn');
+ if(all)all.classList.toggle('active',pendingFilter==='all');
+ if(mine)mine.classList.toggle('active',pendingFilter==='mine');
 }
 async function addOrder(e){
  e.preventDefault();const f=e.currentTarget,fd=new FormData(f),file=fd.get('invoice');let url=null;
@@ -69,9 +74,9 @@ function showTab(name){
 document.addEventListener('click',e=>{
  const claimBtn=e.target.closest('[data-claim]'),completeBtn=e.target.closest('[data-complete]'),cashBtn=e.target.closest('[data-pay-cash]'),transferBtn=e.target.closest('[data-pay-transfer]'),tab=e.target.closest('[data-tab]');
  if(claimBtn)claim(claimBtn.dataset.claim);if(completeBtn)complete(completeBtn.dataset.complete);if(cashBtn)markPaid(cashBtn.dataset.payCash,'cash');if(transferBtn)markPaid(transferBtn.dataset.payTransfer,'transfer');if(tab)showTab(tab.dataset.tab);
+ const pendingFilterBtn=e.target.closest('[data-pending-filter]');
+ if(pendingFilterBtn){pendingFilter=pendingFilterBtn.dataset.pendingFilter;render();}
  if(e.target.closest('.closeDialog'))e.target.closest('dialog').close();
- if(e.target.closest('#pendingAllBtn')){pendingFilter='all';render()}
- if(e.target.closest('#pendingMineBtn')){pendingFilter='mine';render()}
 });
 $('loginBtn').addEventListener('click',enter);$('userName').addEventListener('keydown',e=>{if(e.key==='Enter')enter()});
 $('logoutBtn').addEventListener('click',logout);$('refreshBtn').addEventListener('click',refresh);
@@ -79,7 +84,3 @@ $('newOrderBtn').addEventListener('click',()=>$('orderDialog').showModal());
 $('orderForm').addEventListener('submit',addOrder);
 const saved=localPerson();if(saved&&saved.name){person=saved;$('userName').value=saved.name;$('loginView').classList.add('hidden');$('appView').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('currentName').textContent=person.name;refresh()}
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('installBtn').classList.remove('hidden')});
-$('installBtn').addEventListener('click',async()=>{if(!installPrompt){toast('من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية');return}installPrompt.prompt();const result=await installPrompt.userChoice;if(result.outcome==='accepted')toast('بدأ تثبيت التطبيق');installPrompt=null;$('installBtn').classList.add('hidden')});
-window.addEventListener('appinstalled',()=>{toast('تم تثبيت التطبيق');$('installBtn').classList.add('hidden');installPrompt=null});
-if(window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone){$('installBtn').classList.add('hidden')}

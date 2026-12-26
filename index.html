@@ -14,7 +14,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><img src="icon-192.png" alt="طلبات"><div><strong>طلبات</strong><small>إدارة الطلبات والتوصيل</small></div></div>
-    <div class="top-actions"><button id="installBtn" class="primary hidden">تثبيت التطبيق</button><button id="logoutBtn" class="quiet hidden">تغيير الاسم</button></div>
+    <button id="logoutBtn" class="quiet hidden">تغيير الاسم</button>
   </header>
 
   <main id="loginView" class="login-wrap">
@@ -41,7 +41,14 @@
       <div class="section-head"><h2>الطلبات المتاحة للجميع</h2><button id="newOrderBtn" class="primary">+ إضافة طلب</button></div>
       <div id="availableList" class="cards"></div>
     </section>
-    <section id="pendingTab" class="tab-panel hidden"><div class="section-head"><h2>قيد الانتظار</h2><div class="filter-actions"><button id="pendingAllBtn" class="quiet active-filter" type="button">الكل</button><button id="pendingMineBtn" class="quiet" type="button">المستلمة من قبلي</button></div></div><div id="pendingList" class="cards"></div></section>
+    <section id="pendingTab" class="tab-panel hidden">
+      <div class="section-head"><h2>الطلبات قيد الانتظار</h2></div>
+      <div class="pending-filters" role="group" aria-label="تصفية الطلبات قيد الانتظار">
+        <button type="button" id="pendingAllBtn" class="filter-btn active" data-pending-filter="all">الكل</button>
+        <button type="button" id="pendingMineBtn" class="filter-btn" data-pending-filter="mine">المستلمة من قبلي</button>
+      </div>
+      <div id="pendingList" class="cards"></div>
+    </section>
     <section id="completedTab" class="tab-panel hidden"><h2>الطلبات المكتملة</h2><div id="completedList" class="cards"></div></section>
   </main>
 
@@ -62,6 +69,6 @@
   <div id="toast" role="status" class="toast hidden"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
