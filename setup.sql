@@ -42,7 +42,26 @@ create table if not exists public.order_audit_logs (
  details text default '',
  created_at timestamptz not null default now()
 );
-alter table public.orders enable row level security;
+
+-- توافق مع جدول orders الموجود مسبقًا: أضف الأعمدة المطلوبة دون حذف السجلات.
+alter table public.orders add column if not exists customer_name text;
+alter table public.orders add column if not exists phone text default '';
+alter table public.orders add column if not exists details text;
+alter table public.orders add column if not exists address text;
+alter table public.orders add column if not exists amount numeric(12,2) default 0;
+alter table public.orders add column if not exists invoice_url text;
+alter table public.orders add column if not exists status text default 'available';
+alter table public.orders add column if not exists claimed_by text;
+alter table public.orders add column if not exists claimed_name text;
+alter table public.orders add column if not exists created_by_id text default 'unknown';
+alter table public.orders add column if not exists created_by_name text default 'غير معروف';
+alter table public.orders add column if not exists completed_by_id text;
+alter table public.orders add column if not exists completed_by_name text;
+alter table public.orders add column if not exists completed_at timestamptz;
+alter table public.orders add column if not exists created_at timestamptz default now();
+
+-- اسمح بقراءة الصور من bucket العام ورفعها للمستخدمين الذين يدخلون بالاسم.
+\nalter table public.orders enable row level security;
 alter table public.shared_movements enable row level security;
 alter table public.order_audit_logs enable row level security;
 
