@@ -33,7 +33,7 @@ create table if not exists public.audit_logs(
  actor_id uuid references profiles(id), action text not null, created_at timestamptz not null default now()
 );
 -- الرصيد يحسب من التحصيلات ناقص التسويات، لا يتم حذف الحركات الأصلية.
-create or replace view public.employee_balances with (security_invoker=true) as
+create or replace view public.employee_balances as
 select p.id employee_id,
  coalesce(d.cash,0)-coalesce(s.cash,0) cash_balance,
  coalesce(d.transfer,0)-coalesce(s.transfer,0) transfer_balance
